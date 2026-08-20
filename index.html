@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Flappy Flash Pro Edition - Con Reinicio</title>
+    <style>
+        body { margin: 0; height: 100vh; display: flex; justify-content: center; align-items: center; background: #1a1a1a; font-family: 'Arial Black', sans-serif; overflow: hidden; }
+        
+        #juego-container {
+            position: relative;
+            width: 320px; height: 480px;
+            background: linear-gradient(#4facfe 0%, #00f2fe 100%);
+            border: 6px solid #fff; border-radius: 20px;
+            overflow: hidden; transition: 2s;
+        }
+
+        /* --- PARTICULAS --- */
+        .particula {
+            position: absolute; width: 8px; height: 8px;
+            background: #ffec3d; border-radius: 2px;
+            pointer-events: none; z-index: 100;
+        }
+
+        /* --- PAJARO --- */
+        #pajaro {
+            position: absolute; width: 34px; height: 34px;
+            background: #ffec3d; border: 3px solid #000;
+            border-radius: 50%; left: 50px; top: 200px;
+            display: none; z-index: 50; transition: background 0.5s;
+        }
+        .skin-record { background: #ffd700 !important; box-shadow: 0 0 15px #fff700; border-color: #fff !important; }
+        .ojo { position: absolute; width: 8px; height: 8px; background: #000; border-radius: 50%; right: 5px; top: 8px; border: 1px solid white; }
+        .ala { position: absolute; width: 16px; height: 12px; background: #fff; border: 2px solid #000; left: -6px; top: 12px; border-radius: 50%; }
+
+        /* --- DECORACIONES --- */
+        .nube { position: absolute; background: white; width: 60px; height: 20px; border-radius: 20px; opacity: 0.6; animation: mov 20s linear infinite; }
+        @keyframes mov { from { left: 350px; } to { left: -100px; } }
+        .tubo { position: absolute; width: 52px; background: linear-gradient(90deg, #2ecc71, #a2de96, #2ecc71); border: 3px solid #000; border-radius: 4px; z-index: 10; }
+        
+        /* PANTALLAS */
+        .pantalla { position: absolute; inset: 0; background: rgba(0,0,0,0.6); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; color: white; text-align: center; }
+        .btn-accion { padding: 15px 35px; font-size: 22px; background: #ff4757; color: white; border: none; border-bottom: 5px solid #b33939; border-radius: 12px; cursor: pointer; transition: 0.1s; }
+        .btn-accion:active { transform: translateY(3px); border-bottom-width: 2px; }
+        
+        #ui { position: absolute; top: 15px; width: 100%; text-align: center; color: white; z-index: 80; text-shadow: 2px 2px #000; display: none; }
+        .noche { background: linear-gradient(#1e3c72 0%, #2a5298 100%) !important; }
+        .oculto { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="juego-container">
+        <div class="nube" style="top: 50px;"></div>
+        <div class="nube" style="top: 150px; animation-delay: -10s;"></div>
+
+        <div id="ui">
+            <div id="puntos" style="font-size: 45px;">0</div>
+            <div style="font-size: 14px; color: #ffeb3b;">RÉCORD: <span id="high-score">0</span></div>
+        </div>
+        
+        <div id="pajaro"><div class="ala"></div><div class="ojo"></div></div>
+
+        <div id="pantalla-inicio" class="pantalla">
+            <h1>El PARAJITO</h1>
+            <p>Usa ESPACIO o CLIC</p>
+            <button id="btn-jugar" class="btn-accion">JUGAR</button>
+        </div>
+
+        <div id="pantalla-gameover" class="pantalla oculto">
+            <h1 style="color: #ff4757;">GAME OVER</h1>
+            <p style="font-size: 20px;">PUNTOS: <span id="puntos-final">0</span></p>
+            <p id="nuevo-record-msg" style="color: #ffec3d; display: none;">¡NUEVO RÉCORD!</p>
+            <button id="btn-reiniciar" class="btn-accion">REINTENTAR</button>
+        </div>
+    </div>
+
+    <audio id="snd-flap" src="https://assets.mixkit.co/active_storage/sfx/2018/2018-preview.mp3"></audio>
+    <audio id="snd-hit" src="https://assets.mixkit.co/active_storage/sfx/2019/2019-preview.mp3"></audio>
+
+    <script>
+        const container = document.getElementById('juego-container');
+        const bird = document.getElementById('pajaro');
+        const sndFlap = document.getElementById('snd-flap');
+        const sndHit = document.getElementById('snd-hit');
+        const txtPuntos = document.getElementById('puntos');
+        const txtHigh = document.getElementById('high-score');
+        const pInicio = document.getElementById('pantalla-inicio');
+        const pGameOver = document.getElementById('pantalla-gameover');
+        const txtFinal = document.getElementById('puntos-final');
+
+        let birdY = 200, vel = 0, isPlaying = false, score = 0;
+        let highScore = localStorage.getItem('flappyRecord') || 0;
+        let tuboTimer; // Para controlar la generación de tubos
+
+        txtHigh.innerText = highScore;
+
+        function crearParticulas(x, y) {
+            for(let i=0; i<8; i++) {
+                const p = document.createElement('div');
+                p.className = 'particula';
+                p.style.left = x + 'px';
+                p.style.top = y + 'px';
+                container.appendChild(p);
+                let vx = (Math.random() - 0.5) * 10;
+                let vy = (Math.random() - 0.5) * 10;
+                let pInterval = setInterval(() => {
+                    p.style.left = (parseFloat(p.style.left) + vx) + 'px';
+                    p.style.top = (parseFloat(p.style.top) + vy) + 'px';
+                    p.style.opacity = (p.style.opacity || 1) - 0.05;
+                    if(p.style.opacity <= 0) { p.remove(); clearInterval(pInterval); }
+                }, 20);
+            }
+        }
+
+        function iniciar() {
+            // Limpiar tubos viejos si existen
+            document.querySelectorAll('.tubo').forEach(t => t.remove());
+            clearTimeout(tuboTimer);
+
+            isPlaying = true;
+            score = 0; birdY = 200; vel = 0;
+            txtPuntos.innerText = "0";
+            
+            pInicio.classList.add('oculto');
+            pGameOver.classList.add('oculto');
+            document.getElementById('nuevo-record-msg').style.display = 'none';
+            
+            bird.style.display = 'block';
+            bird.style.top = "200px";
+            bird.classList.remove('skin-record');
+            document.getElementById('ui').style.display = 'block';
+            
+            loop();
+            generarTubos();
+        }
+
+        function saltar() {
+            if (!isPlaying) return;
+            vel = -7;
+            sndFlap.currentTime = 0;
+            sndFlap.play();
+            document.querySelector('.ala').style.transform = 'rotate(-30deg)';
+            setTimeout(() => document.querySelector('.ala').style.transform = 'rotate(0deg)', 100);
+        }
+
+        function morir() {
+            if(!isPlaying) return;
+            isPlaying = false;
+            sndHit.play();
+            crearParticulas(50, birdY);
+            
+            let esRecord = false;
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('flappyRecord', highScore);
+                txtHigh.innerText = highScore;
+                esRecord = true;
+            }
+
+            // Mostrar pantalla de Game Over
+            txtFinal.innerText = score;
+            if(esRecord) document.getElementById('nuevo-record-msg').style.display = 'block';
+            pGameOver.classList.remove('oculto');
+        }
+
+        function loop() {
+            if (!isPlaying) return;
+            vel += 0.4;
+            birdY += vel;
+            bird.style.top = birdY + "px";
+            bird.style.transform = `rotate(${vel * 3}deg)`;
+
+            if(score > highScore && highScore > 0) {
+                bird.classList.add('skin-record');
+            }
+
+            if (birdY > 450 || birdY < -20) {
+                morir();
+                return;
+            }
+            requestAnimationFrame(loop);
+        }
+
+        function generarTubos() {
+            if (!isPlaying) return;
+            let x = 320, gap = 150, h = Math.random() * 180 + 40;
+            const tUp = document.createElement('div'); tUp.className = 'tubo';
+            tUp.style.height = h + "px"; tUp.style.top = "0"; tUp.style.left = x + "px";
+            const tDown = document.createElement('div'); tDown.className = 'tubo';
+            tDown.style.height = (480 - h - gap) + "px"; tDown.style.bottom = "0"; tDown.style.left = x + "px";
+            container.appendChild(tUp); container.appendChild(tDown);
+
+            let mover = setInterval(() => {
+                if (!isPlaying) { clearInterval(mover); tUp.remove(); tDown.remove(); return; }
+                x -= 3;
+                tUp.style.left = x + "px"; tDown.style.left = x + "px";
+                
+                let b = bird.getBoundingClientRect();
+                let tu = tUp.getBoundingClientRect();
+                
+                if (b.right-8 > tu.left && b.left+8 < tu.right && (b.top+8 < tu.bottom || b.bottom-8 > (tu.bottom + gap))) {
+                    morir();
+                    clearInterval(mover);
+                }
+
+                if (x < -60) {
+                    score++; txtPuntos.innerText = score;
+                    if(score % 20 >= 10) container.classList.add('noche');
+                    else container.classList.remove('noche');
+                    tUp.remove(); tDown.remove(); clearInterval(mover);
+                }
+            }, 20);
+            tuboTimer = setTimeout(generarTubos, 1600);
+        }
+
+        // --- BOTONES ---
+        document.getElementById('btn-jugar').onclick = (e) => { e.stopPropagation(); iniciar(); };
+        document.getElementById('btn-reiniciar').onclick = (e) => { e.stopPropagation(); iniciar(); };
+        
+        window.onkeydown = (e) => { 
+            if (e.code === "Space") {
+                if(isPlaying) saltar();
+                else if(pGameOver.classList.contains('oculto')) iniciar(); 
+                else iniciar(); // Reinicia si está en game over
+            }
+        };
+        container.onclick = () => { if(isPlaying) saltar(); };
+    </script>
+</body>
+</html>
